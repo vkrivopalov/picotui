@@ -305,6 +305,157 @@ async fn test_cluster_info_401_error() {
 }
 
 #[tokio::test]
+async fn test_401_renews_session_and_retries_request() {
+    let mock_server = MockServer::start().await;
+
+    // Login without "remember me", so nothing is written to the tokens file
+    Mock::given(method("POST"))
+        .and(path("/api/v1/session"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(mock_login_success()))
+        .mount(&mock_server)
+        .await;
+
+    // The expired auth token is rejected exactly once
+    Mock::given(method("GET"))
+        .and(path("/api/v1/cluster"))
+        .and(header("Authorization", "Bearer test-auth-token-12345"))
+        .respond_with(ResponseTemplate::new(401))
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+
+    // The refresh token is exchanged for a new session exactly once
+    Mock::given(method("GET"))
+        .and(path("/api/v1/session"))
+        .and(header("Authorization", "Bearer test-refresh-token-67890"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "auth": "fresh-auth-token",
+            "refresh": "fresh-refresh-token"
+        })))
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+
+    // The retried request and all later requests carry the fresh token
+    for (endpoint, body) in [
+        ("/api/v1/cluster", mock_cluster_info()),
+        ("/api/v1/tiers", mock_tiers()),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(endpoint))
+            .and(header("Authorization", "Bearer fresh-auth-token"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .mount(&mock_server)
+            .await;
+    }
+
+    let (req_tx, req_rx) = channel();
+    let (res_tx, res_rx) = channel();
+
+    spawn_api_worker(mock_server.uri(), req_rx, res_tx, false);
+
+    req_tx
+        .send(ApiRequest::Login {
+            username: "admin".to_string(),
+            password: "secret".to_string(),
+            remember_me: false,
+        })
+        .unwrap();
+    assert!(matches!(
+        recv_timeout(&res_rx, 5000),
+        Some(ApiResponse::Login(Ok(_)))
+    ));
+
+    req_tx.send(ApiRequest::GetClusterInfo).unwrap();
+    let response = recv_timeout(&res_rx, 5000).expect("Should receive response");
+    assert!(matches!(response, ApiResponse::ClusterInfo(Ok(_))));
+
+    // Uses the renewed token without a second refresh
+    req_tx.send(ApiRequest::GetTiers).unwrap();
+    let response = recv_timeout(&res_rx, 5000).expect("Should receive response");
+    assert!(matches!(response, ApiResponse::Tiers(Ok(_))));
+
+    req_tx.send(ApiRequest::Shutdown).unwrap();
+
+    let requests = mock_server.received_requests().await.unwrap();
+    let paths: Vec<&str> = requests.iter().map(|r| r.url.path()).collect();
+    assert_eq!(
+        paths,
+        [
+            "/api/v1/session",
+            "/api/v1/cluster",
+            "/api/v1/session",
+            "/api/v1/cluster",
+            "/api/v1/tiers",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn test_rejected_refresh_token_surfaces_401_without_retry() {
+    let mock_server = MockServer::start().await;
+
+    Mock::given(method("POST"))
+        .and(path("/api/v1/session"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(mock_login_success()))
+        .mount(&mock_server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/api/v1/cluster"))
+        .respond_with(ResponseTemplate::new(401))
+        .mount(&mock_server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/api/v1/session"))
+        .respond_with(ResponseTemplate::new(401))
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+
+    let (req_tx, req_rx) = channel();
+    let (res_tx, res_rx) = channel();
+
+    spawn_api_worker(mock_server.uri(), req_rx, res_tx, false);
+
+    req_tx
+        .send(ApiRequest::Login {
+            username: "admin".to_string(),
+            password: "secret".to_string(),
+            remember_me: false,
+        })
+        .unwrap();
+    assert!(matches!(
+        recv_timeout(&res_rx, 5000),
+        Some(ApiResponse::Login(Ok(_)))
+    ));
+
+    req_tx.send(ApiRequest::GetClusterInfo).unwrap();
+    let response = recv_timeout(&res_rx, 5000).expect("Should receive response");
+    match response {
+        ApiResponse::ClusterInfo(Err(msg)) => {
+            // The app relies on the 401 to switch back to the login screen
+            assert!(
+                msg.contains("401"),
+                "Error should be the original 401, got: {}",
+                msg
+            );
+        }
+        other => panic!("Unexpected response: {:?}", other),
+    }
+
+    req_tx.send(ApiRequest::Shutdown).unwrap();
+
+    let requests = mock_server.received_requests().await.unwrap();
+    let paths: Vec<&str> = requests.iter().map(|r| r.url.path()).collect();
+    assert_eq!(
+        paths,
+        ["/api/v1/session", "/api/v1/cluster", "/api/v1/session"]
+    );
+}
+
+#[tokio::test]
 async fn test_server_error_500() {
     let mock_server = MockServer::start().await;
 

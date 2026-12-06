@@ -122,7 +122,6 @@ pub struct MemoryInfo {
 #[derive(Debug, Clone, Deserialize)]
 pub struct TokenResponse {
     pub auth: String,
-    #[allow(dead_code)]
     pub refresh: String,
 }
 

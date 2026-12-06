@@ -10,6 +10,7 @@ use picotui::ui;
 use ratatui::{backend::CrosstermBackend, Terminal};
 use std::io;
 use std::sync::mpsc::channel;
+use std::thread;
 use std::time::{Duration, Instant};
 
 struct Args {
@@ -76,7 +77,7 @@ fn main() -> Result<()> {
     let (response_tx, response_rx) = channel();
 
     // Spawn API worker thread
-    api::spawn_api_worker(args.url.clone(), request_rx, response_tx, args.debug);
+    let api_worker = api::spawn_api_worker(args.url.clone(), request_rx, response_tx, args.debug);
 
     // Setup terminal
     enable_raw_mode()?;
@@ -105,6 +106,14 @@ fn main() -> Result<()> {
         DisableMouseCapture
     )?;
     terminal.show_cursor()?;
+
+    // On logout, give the best-effort session revocation time to reach the server
+    if app.logout_requested {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !api_worker.is_finished() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
 
     if let Err(e) = result {
         eprintln!("Error: {}", e);

@@ -22,6 +22,8 @@ pub enum ApiRequest {
     GetHealthStatus {
         http_address: String,
     },
+    /// Revoke the refresh token on the server. Best-effort, no response.
+    Logout,
     Shutdown,
 }
 
@@ -126,13 +128,14 @@ impl Session {
     }
 }
 
-/// Spawns a background thread that handles all HTTP requests
+/// Spawns a background thread that handles all HTTP requests.
+/// The handle lets the caller wait for a queued logout to be sent before exiting.
 pub fn spawn_api_worker(
     base_url: String,
     request_rx: Receiver<ApiRequest>,
     response_tx: Sender<ApiResponse>,
     debug: bool,
-) {
+) -> thread::JoinHandle<()> {
     thread::spawn(move || {
         let config = ureq::Agent::config_builder()
             .timeout_connect(Some(Duration::from_secs(5)))
@@ -150,6 +153,22 @@ pub fn spawn_api_worker(
         for request in request_rx {
             match request {
                 ApiRequest::Shutdown => break,
+
+                ApiRequest::Logout => {
+                    // Best-effort: the app clears the local tokens whatever the outcome.
+                    if let Some(refresh) = session.refresh.take() {
+                        let url = format!("{}/api/v1/session", base_url);
+                        log_debug(debug, &format!("DELETE {}", url));
+                        if let Err(e) = client
+                            .delete(&url)
+                            .header("Authorization", format!("Bearer {}", refresh))
+                            .call()
+                        {
+                            log_debug(debug, &format!("  WARN: {}", e));
+                        }
+                    }
+                    session.auth = None;
+                }
 
                 ApiRequest::GetConfig => {
                     let url = format!("{}/api/v1/config", base_url);
@@ -316,7 +335,7 @@ pub fn spawn_api_worker(
                 }
             }
         }
-    });
+    })
 }
 
 fn log_debug(debug: bool, message: &str) {

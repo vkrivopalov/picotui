@@ -128,7 +128,7 @@ picotui --url http://localhost:8080 --debug
 | Key | Action |
 |-----|--------|
 | `r` | Refresh data |
-| `X` | Logout and exit (clears saved session) |
+| `X` | Logout and exit (revokes the session, clears the saved token) |
 | `q` | Quit |
 | `Ctrl+C` | Quit |
 | `Esc` | Close popup / Clear filter |
@@ -255,6 +255,8 @@ The TUI connects to these [Picodata](https://picodata.io/en/) HTTP API endpoints
 
 - `GET /api/v1/config` - Check if authentication is enabled
 - `POST /api/v1/session` - Login with username/password
+- `GET /api/v1/session` - Renew the session with the refresh token
+- `DELETE /api/v1/session` - Logout (revoke the refresh token)
 - `GET /api/v1/cluster` - Get cluster overview
 - `GET /api/v1/tiers` - Get tiers with replicasets and instances
 
@@ -270,7 +272,12 @@ When "Remember me" is checked during login (enabled by default), your session to
 
 On next launch, picotui will automatically use the saved token, skipping the login screen.
 
-To clear saved sessions, press `X` (Shift+x) to logout and exit. This deletes the stored token.
+Auth tokens are short-lived: when the server answers `401`, picotui renews the session with the
+refresh token and stores the renewed tokens. A saved session stays valid until it is revoked or
+the refresh token expires.
+
+To clear saved sessions, press `X` (Shift+x) to logout and exit. This revokes the session on the
+server and deletes the stored token.
 
 ## Debug Mode
 

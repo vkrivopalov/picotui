@@ -335,11 +335,11 @@ impl App {
                         self.last_error = None;
                     }
                     Err(e) => {
-                        // Check if this is an auth error (401) with saved token
+                        // A 401 reaches us only after the API worker failed to renew
+                        // the session, so the whole session is gone: re-login needed
                         if (e.contains("401") || e.to_lowercase().contains("unauthorized"))
-                            && self.has_saved_token
+                            && self.auth_enabled
                         {
-                            // Saved token is invalid, need to re-login
                             self.has_saved_token = false;
                             self.loading = false;
                             self.input_mode = InputMode::Login;
@@ -363,11 +363,9 @@ impl App {
                         self.rebuild_tree();
                     }
                     Err(e) => {
-                        // Check if this is an auth error (401)
                         if (e.contains("401") || e.to_lowercase().contains("unauthorized"))
-                            && self.has_saved_token
+                            && self.auth_enabled
                         {
-                            // Saved token is invalid, need to re-login
                             self.has_saved_token = false;
                             self.loading = false;
                             self.input_mode = InputMode::Login;
@@ -760,6 +758,48 @@ mod tests {
             "should switch to login mode"
         );
         assert!(app.login_error.is_some(), "should have login error message");
+    }
+
+    #[test]
+    fn test_401_error_without_saved_token_allows_relogin() {
+        // Fresh login without "remember me": the session lives only in the API worker
+        let mut app = test_app_with_saved_token();
+        app.has_saved_token = false;
+
+        app.handle_response(ApiResponse::ClusterInfo(Err(
+            "HTTP 401 Unauthorized".to_string()
+        )));
+
+        assert!(
+            !app.loading,
+            "loading should be false to allow login submission"
+        );
+        assert_eq!(
+            app.input_mode,
+            InputMode::Login,
+            "should switch to login mode"
+        );
+        assert!(app.login_error.is_some(), "should have login error message");
+    }
+
+    #[test]
+    fn test_401_error_with_auth_disabled_does_not_show_login() {
+        let mut app = test_app_with_saved_token();
+        app.auth_enabled = false;
+
+        app.handle_response(ApiResponse::ClusterInfo(Err(
+            "HTTP 401 Unauthorized".to_string()
+        )));
+
+        assert_eq!(
+            app.input_mode,
+            InputMode::Normal,
+            "should stay in normal mode"
+        );
+        assert!(
+            app.last_error.is_some(),
+            "401 should be reported as a regular error"
+        );
     }
 
     #[test]

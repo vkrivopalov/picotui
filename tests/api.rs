@@ -489,6 +489,55 @@ async fn test_server_error_500() {
 }
 
 #[tokio::test]
+async fn test_logout_revokes_refresh_token() {
+    let mock_server = MockServer::start().await;
+
+    Mock::given(method("POST"))
+        .and(path("/api/v1/session"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(mock_login_success()))
+        .mount(&mock_server)
+        .await;
+
+    // Logout revokes the refresh token (the server rejects auth tokens here)
+    Mock::given(method("DELETE"))
+        .and(path("/api/v1/session"))
+        .and(header("Authorization", "Bearer test-refresh-token-67890"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+
+    let (req_tx, req_rx) = channel();
+    let (res_tx, res_rx) = channel();
+
+    let worker = spawn_api_worker(mock_server.uri(), req_rx, res_tx, false);
+
+    req_tx
+        .send(ApiRequest::Login {
+            username: "admin".to_string(),
+            password: "secret".to_string(),
+            remember_me: false,
+        })
+        .unwrap();
+    assert!(matches!(
+        recv_timeout(&res_rx, 5000),
+        Some(ApiResponse::Login(Ok(_)))
+    ));
+
+    // Same order as App::logout followed by App::shutdown
+    req_tx.send(ApiRequest::Logout).unwrap();
+    req_tx.send(ApiRequest::Shutdown).unwrap();
+    worker
+        .join()
+        .expect("worker should exit cleanly after shutdown");
+
+    let requests = mock_server.received_requests().await.unwrap();
+    let paths: Vec<&str> = requests.iter().map(|r| r.url.path()).collect();
+    assert_eq!(paths, ["/api/v1/session", "/api/v1/session"]);
+    assert_eq!(requests[1].method.as_str(), "DELETE");
+}
+
+#[tokio::test]
 async fn test_connection_refused() {
     // Use a port that's definitely not running anything
     let bad_url = "http://127.0.0.1:59999";

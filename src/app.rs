@@ -99,6 +99,8 @@ pub enum TreeItem {
 
 pub struct App {
     pub running: bool,
+    /// Set by logout: the API worker has a session to revoke before the process exits.
+    pub logout_requested: bool,
 
     // Connection info
     pub base_url: String,
@@ -179,6 +181,7 @@ impl App {
 
         Self {
             running: true,
+            logout_requested: false,
             base_url,
             request_tx,
             response_rx,
@@ -263,8 +266,11 @@ impl App {
 
     /// Logout, clear saved tokens, and exit
     pub fn logout(&mut self) {
+        // Queued ahead of Shutdown so the worker revokes the session before exiting
+        let _ = self.request_tx.send(ApiRequest::Logout);
         // Delete tokens directly (don't rely on worker thread)
         let _ = tokens::delete_tokens(&self.base_url);
+        self.logout_requested = true;
         self.running = false;
     }
 

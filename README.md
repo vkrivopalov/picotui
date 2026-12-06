@@ -54,7 +54,7 @@ The binary will be at `target/release/picotui`.
 
 ### Requirements
 
-- Rust 1.70+ (for building from source)
+- Rust 1.85+ (for building from source)
 - A running [Picodata](https://picodata.io/en/) cluster with HTTP API enabled
 
 ## Usage
@@ -255,7 +255,6 @@ The TUI connects to these [Picodata](https://picodata.io/en/) HTTP API endpoints
 
 - `GET /api/v1/config` - Check if authentication is enabled
 - `POST /api/v1/session` - Login with username/password
-- `GET /api/v1/session` - Refresh session tokens
 - `GET /api/v1/cluster` - Get cluster overview
 - `GET /api/v1/tiers` - Get tiers with replicasets and instances
 

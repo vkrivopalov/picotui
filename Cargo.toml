@@ -17,7 +17,8 @@ ratatui = "0.30"
 crossterm = "0.29"
 
 # HTTP client (sync, lightweight)
-ureq = { version = "3", features = ["json"] }
+# 3.6 switches rustls from ring to aws-lc-rs: ~2 MB bigger binary and a cmake build dep.
+ureq = { version = "~3.5.2", features = ["json"] }
 
 # Serialization
 serde = { version = "1", features = ["derive"] }
@@ -30,12 +31,10 @@ anyhow = "1"
 pico-args = "0.5"
 
 # Cross-platform directories
-dirs = "6"
+dirs = "7"
 
 [dev-dependencies]
 # Mock HTTP server for integration tests
 wiremock = "0.6"
 tokio = { version = "1", features = ["rt", "macros"] }
 
-# Temp directories for token tests
-tempfile = "3"

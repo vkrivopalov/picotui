@@ -54,7 +54,7 @@ cargo build --release
 
 ### Требования
 
-- Rust 1.70+ (для сборки из исходного кода)
+- Rust 1.85+ (для сборки из исходного кода)
 - Работающий кластер [Picodata](https://picodata.io/) с включённым HTTP API
 
 ## Использование
@@ -255,7 +255,6 @@ TUI подключается к следующим эндпоинтам HTTP API
 
 - `GET /api/v1/config` — Проверка, включена ли аутентификация
 - `POST /api/v1/session` — Вход с именем пользователя и паролем
-- `GET /api/v1/session` — Обновление токенов сессии
 - `GET /api/v1/cluster` — Получение обзора кластера
 - `GET /api/v1/tiers` — Получение tiers с replicasets и instances
 
